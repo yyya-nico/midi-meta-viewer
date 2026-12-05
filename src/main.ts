@@ -1,4 +1,5 @@
 import './style.scss'
+import JSZip from 'jszip';
 
 import { htmlspecialchars } from './utils';
 
@@ -12,6 +13,7 @@ const songNameDiv = document.querySelector('.song-name') as HTMLDivElement;
 const sub = document.querySelector('.sub') as HTMLDivElement;
 const fileInput = document.getElementById('file-input') as HTMLInputElement;
 const fileInputText = document.querySelector('.file-input-text') as HTMLSpanElement;
+const downloadAllButton = document.getElementById('download-all') as HTMLButtonElement;
 const midiList = document.getElementById('midi-list') as HTMLUListElement;
 const charsetSelect = document.getElementById('charset-select') as HTMLSelectElement;
 const metaView = document.getElementById('meta-view') as HTMLDivElement;
@@ -53,6 +55,72 @@ type FileSource = {
   charset: string;
   data: Uint8Array;
   isXF: boolean;
+};
+
+const extractSongName = (trackMetaList?: TrackMetaList) => {
+  if (!trackMetaList) {
+    return '';
+  }
+  let midiSongName = '';
+  for (const track of trackMetaList) {
+    if (!midiSongName) {
+      const metaSongName = track.meta.find((m): m is NormalMetaEvent => m.type === '曲名' && 'text' in m);
+      if (metaSongName) {
+        midiSongName = metaSongName.text;
+      }
+    }
+    const xfInfo = track.meta.find((m): m is XFMetaEvent => m.type === 'XF')?.info;
+    if (xfInfo) {
+      const xfSongName = xfInfo.言語別.find(item => item.type === '曲名')?.text || xfInfo.共通.find(item => item.type === '曲名')?.text;
+      if (xfSongName) {
+        return xfSongName;
+      }
+    }
+  }
+  return midiSongName;
+};
+
+const splitFileName = (fileName: string) => {
+  const index = fileName.lastIndexOf('.');
+  if (index <= 0) {
+    return { stem: fileName, ext: '' };
+  }
+  return {
+    stem: fileName.slice(0, index),
+    ext: fileName.slice(index),
+  };
+};
+
+const sanitizeFileStem = (value: string) => {
+  const sanitized = value
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\.+$/, '');
+  return sanitized || 'untitled';
+};
+
+const buildDownloadFileName = (originalFileName: string, detectedTitle: string) => {
+  const { stem: originalStem, ext } = splitFileName(originalFileName);
+  const safeStem = sanitizeFileStem(detectedTitle || originalStem);
+  return `${safeStem}${ext}`;
+};
+
+const makeUniqueFileName = (candidateName: string, usedNames: Set<string>) => {
+  if (!usedNames.has(candidateName)) {
+    usedNames.add(candidateName);
+    return candidateName;
+  }
+  const { stem, ext } = splitFileName(candidateName);
+  let index = 2;
+  while (true) {
+    const nextName = `${stem} (${index})${ext}`;
+    if (!usedNames.has(nextName)) {
+      usedNames.add(nextName);
+      return nextName;
+    }
+    index++;
+  }
 };
 
 // MIDIメタイベントタイプ
@@ -256,10 +324,7 @@ const renderMidiList = (fileSources: FileSource[]) => {
   // midiListをクリア
   midiList.textContent = '';
   const html = fileTrackMetaLists.map(file => {
-    const midiSongName = (file.meta && file.meta[0]?.meta.find(m => m.type === '曲名') as { type: string, text: string } | undefined)?.text;
-    const xfInfo = (file.meta && file.meta[1]?.meta.find(m => m.type === 'XF') as { type: 'XF', info: XFInfo } | undefined)?.info;
-    const xfSongName = xfInfo?.言語別.find(item => item.type === '曲名')?.text || xfInfo?.共通.find(item => item.type === '曲名')?.text;
-    const songName = xfSongName || midiSongName;
+    const songName = extractSongName(file.meta);
     return `<li>
       <button value="${htmlspecialchars(file.name)}" data-song-name="${htmlspecialchars(songName || '')}">
         ${songName ? `<div class="song-name">${htmlspecialchars(songName)}</div>` : ""}
@@ -268,6 +333,7 @@ const renderMidiList = (fileSources: FileSource[]) => {
     </li>`;
   }).join('\n');
   midiList.innerHTML = html;
+  downloadAllButton.disabled = fileSources.length === 0;
 };
 
 const renderMetaView = (fileTrackMetaList: { name: string, meta?: TrackMetaList, error?: any }, fileSource: FileSource) => {
@@ -336,6 +402,7 @@ const renderMetaView = (fileTrackMetaList: { name: string, meta?: TrackMetaList,
 };
 
 const initialFileInputText = fileInputText.textContent;
+const initialDownloadAllButtonText = downloadAllButton.textContent || '';
 let fileSources: FileSource[] = [];
 fileInput.addEventListener('change', async () => {
   const files = fileInput.files;
@@ -349,6 +416,7 @@ fileInput.addEventListener('change', async () => {
     charsetSelect.disabled = false;
     config.hidden = false;
     metaView.textContent = '';
+    downloadAllButton.disabled = true;
     return;
   }
   fileInputText.textContent = `${files.length}個のファイル`;
@@ -475,6 +543,44 @@ charsetSelect.addEventListener('change', () => {
   renderMidiList(fileSources);
   if (fileName) {
     selectMidiFile(fileName);
+  }
+});
+
+downloadAllButton.addEventListener('click', async () => {
+  if (fileSources.length === 0) {
+    return;
+  }
+
+  const buttonList = Array.from(midiList.querySelectorAll('button')) as HTMLButtonElement[];
+  const zip = new JSZip();
+  const usedNames = new Set<string>();
+
+  downloadAllButton.disabled = true;
+  downloadAllButton.textContent = 'ZIP作成中...';
+  try {
+    for (const [index, fileSource] of fileSources.entries()) {
+      const detectedTitle = buttonList[index]?.dataset.songName || '';
+      const candidateName = buildDownloadFileName(fileSource.name, detectedTitle);
+      const uniqueName = makeUniqueFileName(candidateName, usedNames);
+      zip.file(uniqueName, fileSource.data);
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(zipBlob);
+    const anchor = document.createElement('a');
+    const stamp = new Date();
+    const yyyy = stamp.getFullYear().toString();
+    const mm = (stamp.getMonth() + 1).toString().padStart(2, '0');
+    const dd = stamp.getDate().toString().padStart(2, '0');
+    anchor.href = url;
+    anchor.download = `midi-meta-viewer-${yyyy}${mm}${dd}.zip`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error(error);
+    alert('ZIPの作成に失敗しました。');
+  } finally {
+    downloadAllButton.textContent = initialDownloadAllButtonText;
+    downloadAllButton.disabled = fileSources.length === 0;
   }
 });
 

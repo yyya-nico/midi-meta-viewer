@@ -8,6 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview"
   },
+  "dependencies": {
+    "jszip": "^3.10.2"
+  },
   "devDependencies": {
     "sass-embedded": "^1.90.0",
     "typescript": "~5.8.3",
