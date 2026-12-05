@@ -281,7 +281,6 @@ header {
     }
 
     #download-all {
-      align-self: flex-end;
       margin: 0 10px 10px;
       padding: 6px 10px;
       font-size: 0.85rem;
@@ -415,6 +414,10 @@ header {
     .sub {
       position: static;
       border-right: none;
+
+      #download-all {
+        align-self: flex-end;
+      }
     }
 
     .main {
