@@ -275,6 +275,20 @@ header {
       display: none;
     }
 
+    #midi-list {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    #download-all {
+      align-self: flex-end;
+      margin: 0 10px 10px;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
     label[for="file-input"] {
       display: flex;
       flex-shrink: 0;
@@ -319,12 +333,6 @@ header {
       margin: 0 10px;
       font-size: small;
       color: #a0a0a0;
-    }
-
-    #download-all {
-      margin: 0 10px;
-      padding: 8px 10px;
-      font-size: 0.9rem;
     }
   }
 

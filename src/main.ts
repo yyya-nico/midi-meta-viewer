@@ -333,7 +333,9 @@ const renderMidiList = (fileSources: FileSource[]) => {
     </li>`;
   }).join('\n');
   midiList.innerHTML = html;
-  downloadAllButton.disabled = fileSources.length === 0;
+  const hasFiles = fileSources.length > 0;
+  downloadAllButton.hidden = !hasFiles;
+  downloadAllButton.disabled = !hasFiles;
 };
 
 const renderMetaView = (fileTrackMetaList: { name: string, meta?: TrackMetaList, error?: any }, fileSource: FileSource) => {
@@ -416,6 +418,7 @@ fileInput.addEventListener('change', async () => {
     charsetSelect.disabled = false;
     config.hidden = false;
     metaView.textContent = '';
+    downloadAllButton.hidden = true;
     downloadAllButton.disabled = true;
     return;
   }
@@ -580,6 +583,7 @@ downloadAllButton.addEventListener('click', async () => {
     alert('ZIPの作成に失敗しました。');
   } finally {
     downloadAllButton.textContent = initialDownloadAllButtonText;
+    downloadAllButton.hidden = fileSources.length === 0;
     downloadAllButton.disabled = fileSources.length === 0;
   }
 });
